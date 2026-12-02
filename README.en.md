@@ -20,8 +20,8 @@ Runs on <a href="https://claude.com/claude-code">Claude Code</a> using the autho
 ## Key features
 
 - **Companion discussion**: a reading companion reads the full work and discusses it with the author over multiple turns, describing what it read, where it was uncertain, and asking about the author's intentions. It does not assign scores or rewrite the draft.
-- **Observation separated from judgment**: analysis runs as two steps in separate contexts. Structure is observed first; a neutral reader then records its judgments, unshaped by the observation process.
-- **Verbatim citations**: every claim must quote the source. A citation gate checks each quotation against the original and rejects any that cannot be matched.
+- **Observation separated from judgment**: analysis runs as two separate calls. Structure is observed first; a neutral reader then writes notes. The reviewer sees only the finished analysis, so judgment cannot leak back into observation.
+- **Verbatim citations**: every note quotes the source at least once. A citation gate checks every quotation in the analysis and notes against the original and rejects any that cannot be matched.
 
 Intended for short works of up to 10,000 characters.
 
@@ -42,10 +42,12 @@ Intended for short works of up to 10,000 characters.
 - **Discussion with the companion**: each reply can be regenerated, edited directly, or marked "Sounds like it" to serve as a voice example in later conversations. Sentences from the draft can be quoted in the conversation.
 - **Notes and structure**: notes are ranked by importance and anchored to the source; the structure view shows the chain of intent (technique → effect → theme) and the tension of the text.
 - **Versions and comparison**: new versions of a work can be submitted at any time, optionally saved without analysis. When comparison is open, the companion also receives the changes.
-- **Memory**: press "Remember" in a conversation (on a whole reply or a selected passage) to save it. Memories about the author apply to every conversation; memories about a work apply only to conversations about that work. Memories can be viewed, edited, and archived in Settings.
+- **Memory**: press "Remember" in a conversation (on a whole reply or a selected passage) to save it. Memories about the author apply to every conversation; memories about a work apply only to conversations about that work. Memories can be viewed, edited, and archived in Settings. The system may also suggest up to three memories from a conversation, each backed by a quotation of the author's own words; none is saved without the author's confirmation.
+- **Prior-session digests**: a new conversation starts with a summary of the three most recent conversations and the topics left open. The summary can be edited or left out of the current conversation.
 - **Unbound conversations**: conversations do not require a work; a draft added during such a conversation can later be turned into a work.
 - **Companion creation**: after two questions (the companion's form and how it reads), the system generates three candidates; the chosen one can then be adjusted. Character cards use the Character Card V3 format and can be imported and exported.
 - **Claude Code integration**: through MCP, works can be submitted and discussed from a Claude Code session in any directory.
+- **Usage**: every LLM call is recorded in a usage ledger, including failed and cancelled calls. The Usage section in Settings and `python -m marrow.usage` show tokens, cache hits and latency by kind, character or work.
 - **Export**: analysis and notes can be exported as Markdown and a standalone HTML file.
 
 ## Compared with a typical AI review
@@ -53,7 +55,7 @@ Intended for short works of up to 10,000 characters.
 | Aspect | Hyenovel | Typical AI review |
 |---|---|---|
 | **Observation and judgment** | Two isolated steps: observation first, then judgment | One model writes everything at once, so observation is colored by judgment |
-| **Citations** | Every claim cites verbatim text, checked by a citation gate; unmatched citations are rejected | Often summarizes from impression and is hard to trace back to the text |
+| **Citations** | Notes cite verbatim text; every citation is checked by a citation gate and unmatched ones are rejected | Often summarizes from impression and is hard to trace back to the text |
 | **Billing** | Runs on Claude Code using subscription usage, with no separate per-token charges | Billed per API token |
 | **Privacy** | Runs locally for a single user; drafts are sent to Anthropic through the author's own Claude Code and stored in a local database, with no third-party service involved | Drafts are uploaded to third-party websites |
 | **Interaction** | Multi-turn discussion of the same work, continuing across new versions; companions can be switched or created | A one-time summary |
@@ -180,4 +182,13 @@ flowchart LR
   D --> G["python -m export<br>md + html"]
 ```
 
-The analyst (observation) identifies themes, motifs, techniques, effects, characters, and beats; the reviewer (judgment) records a neutral reader's responses as notes ranked by importance. The two run in separate contexts. Discussion with the companion can begin as soon as observation is complete, without waiting for the notes. The companion receives only the source text, a condensed analysis, and the categories and quotations of the notes; it **does not see the content of the notes**, which keeps its reading independent.
+The analyst (observation) identifies themes, motifs, techniques, effects, characters, and beats; the reviewer (judgment) records a neutral reader's responses as notes ranked by importance. The two run in separate contexts. Discussion with the companion can begin as soon as observation is complete, without waiting for the notes. The companion receives the source text and a condensed analysis; of the notes it receives only the categories and quotations and **does not see their content**, which keeps its reading independent.
+
+### Design notes
+
+- **Workers have no tools**: every LLM call (a "worker" in den) is a separate `claude -p --safe-mode --tools "" --strict-mcp-config --no-session-persistence` process with an allowlisted environment. The model cannot read or write files or run commands; its capabilities are set by the command line, not by the prompt.
+- **Gates and retries**: analysis and notes must conform to a JSON Schema, and every quotation must be found in the source (exact, punctuation-normalized, then whitespace-insensitive matching). A rejected output is rewritten in a new call that receives the previous output and the errors; after two failed retries the job pauses and the output is not accepted. The gate checks structure and sources; it does not assess the quality of the reading.
+- **No `--json-schema`**: the CLI retries internally when this option is set; one test run took 4 turns and about 130,000 output tokens, none of it visible to the gate or the logs. Output is parsed by den instead, so a malformed response is recorded as an attempt.
+- **Runner in one module**: command-line flags, output parsing, error classification and usage-field mapping all live in `den/runner.py`; prompts, JSON Schemas and gates do not pass through the CLI. The schemas use a strict shape (every field required, optional fields nullable). Each ledger row records which runner made the call. Claude Code is the only runner implemented.
+- **Resumable analysis**: each step is committed to the database when it succeeds, and an interrupted analysis reruns only the unfinished steps. On restart, den marks jobs left running by the previous process as interrupted.
+- **Usage ledger**: a row is written before each call and completed afterwards, so failures, cancellations, gate rejections and den crashes are all recorded. The ledger stores numbers only, never prompts or outputs; the logs follow the same rule.
