@@ -65,6 +65,48 @@ describe("指令框搜尋", () => {
     await type(input, "阿母"); await flush();
     expect(found()[0].querySelector("mark")!.textContent).toBe("阿母");
   });
+  it("搜尋還沒回來時不說無符合項目,回來 0 筆才說", async () => {
+    let done!: (v: SearchHit[]) => void;
+    vi.spyOn(api, "search").mockImplementation(() => new Promise(r => { done = r; }));
+    const { input } = mount();
+    await type(input, "zzzz");
+    expect(screen.queryByText("無符合項目")).toBeNull();
+    await flush();
+    expect(screen.queryByText("無符合項目")).toBeNull();
+    await act(async () => { done([]); });
+    expect(screen.getByText("無符合項目")).toBeTruthy();
+  });
+  it("換字後舊結果變淡,這時 Enter 不跳舊結果;新結果回來才可跳", async () => {
+    let second!: (v: SearchHit[]) => void;
+    vi.spyOn(api, "search")
+      .mockResolvedValueOnce([{ ...h, slug: "old" }])
+      .mockImplementationOnce(() => new Promise(r => { second = r; }));
+    const { input, onGo } = mount();
+    await type(input, "海"); await flush();
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    await type(input, "海邊");
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(found()[0].closest("li")!.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onGo).not.toHaveBeenCalled();
+    await flush();
+    await act(async () => { second([{ ...h, slug: "new" }]); });
+    expect(found()[0].getAttribute("aria-disabled")).toBeNull();
+    fireEvent.click(found()[0]);
+    expect(onGo).toHaveBeenCalledWith("/w/new");
+  });
+  it("結果 id 依來源穩定:新結果插到前面時,滑鼠停的那筆仍被選中", async () => {
+    const a = { ...h, kind: "utterance" as const, session: "s1", seq: 3, snippet: "甲海邊", mark: [1, 3] as [number, number] };
+    const b = { ...h, snippet: "乙海邊", mark: [1, 3] as [number, number] };
+    vi.spyOn(api, "search").mockResolvedValueOnce([a]).mockResolvedValueOnce([b, a]);
+    const { input } = mount();
+    await type(input, "海邊"); await flush();
+    await type(input, "海邊燈");
+    fireEvent.mouseMove(found()[0]);
+    await flush();
+    const sel = screen.getAllByRole("option").find(o => o.getAttribute("aria-selected") === "true")!;
+    expect(sel.textContent).toContain("甲海邊");
+  });
   it("Enter 選中結果呼叫 onGo(hitPath) 並關閉", async () => {
     vi.spyOn(api, "search").mockResolvedValue([{ ...h, session: "s1" }]);
     const { input, onGo, onClose } = mount();
@@ -78,7 +120,8 @@ describe("指令框搜尋", () => {
     const { input, onGo } = mount();
     await type(input, "海邊"); await flush();
     const [row] = found();
-    expect(row.getAttribute("aria-label")).toBe("對話： 他走到海邊。");
+    expect(row.getAttribute("aria-label")).toBe("對話：他走到海邊。");
+    expect(within(row).getByText("聊天")).toBeTruthy();
     fireEvent.click(row);
     expect(onGo).toHaveBeenCalledWith("/c/c9");
   });

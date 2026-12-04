@@ -591,6 +591,7 @@
 .dash .dash-palette-hit{display:flex; flex-direction:column; gap:2px; min-width:0}
 .dash .dash-palette-snip{display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; overflow-wrap:anywhere}
 .dash .dash-palette-snip mark{background:color-mix(in srgb, var(--dash-paper-ink) 24%, transparent); color:inherit; border-radius:2px; padding:0 1px}
+.dash .dash-palette li[aria-disabled="true"]{opacity:.5; cursor:default}
 .dash .dash-palette-where{overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font-size:var(--dash-t-xs); color:var(--dash-ink-2)}
 .dash .dash-palette li[aria-selected="true"] .dash-palette-where{color:var(--dash-paper-ink-2)}
 .dash .dash-palette-empty{margin:0; padding:7px 10px; font-size:var(--dash-t-sm); color:var(--dash-ink-2)}
