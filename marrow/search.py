@@ -2,7 +2,7 @@ import re
 
 from marrow import db, gate
 
-_RUN = re.compile(r"([㐀-鿿豈-﫿]+)|([A-Za-z0-9]+)")
+_RUN = re.compile(r"([㐀-鿿豈-﫿\U00020000-\U0003ffff]+)|([A-Za-z0-9]+)")
 
 
 def _runs(text):

@@ -52,11 +52,12 @@ export default function Palette({ works, chars, onOpen, onSettings, onToggle, on
 
   const found = hits.map((h, n): Item => {
     const [s, e] = h.mark;
+    const cs = Array.from(h.snippet);
     return {
       id: `f-${n}`, group: "found", lead: <Icon name={HIT_ICON[h.kind]} />,
       label: t("palette.hit", { kind: t(`palette.hit.${h.kind}`), title: h.title ?? "", snippet: h.snippet }),
       text: <span className="dash-palette-hit">
-        <span className="dash-palette-snip">{h.snippet.slice(0, s)}<mark>{h.snippet.slice(s, e)}</mark>{h.snippet.slice(e)}</span>
+        <span className="dash-palette-snip">{cs.slice(0, s).join("")}<mark>{cs.slice(s, e).join("")}</mark>{cs.slice(e).join("")}</span>
         {h.title && <span className="dash-palette-where">{h.title}</span>}
       </span>,
       run: () => onGo(hitPath(h)),

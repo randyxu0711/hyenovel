@@ -166,3 +166,9 @@ def test_limit_respected():
 
 def test_empty_index_returns_empty():
     assert search.build([]).search("海", "author") == []
+
+
+def test_ext_b_char_indexed_and_searchable():
+    assert search.segment("𪜶阿母") == ("𪜶 阿 母", "𪜶阿 阿母")
+    h = search.build([doc("source", "伊講𪜶阿母毋來")]).search("𪜶", "author")
+    assert h and h[0]["mark"] == [2, 3]

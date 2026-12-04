@@ -59,6 +59,12 @@ describe("指令框搜尋", () => {
     await act(async () => { first([{ ...h, snippet: "舊的海", mark: [2, 3] }]); });
     expect(found().map(o => o.textContent)).toEqual(["新的海邊海"]);
   });
+  it("mark 以 code point 切:片段含 Ext-B 字也標對", async () => {
+    vi.spyOn(api, "search").mockResolvedValue([{ ...h, snippet: "𪜶阿母講", mark: [1, 3] }]);
+    const { input } = mount();
+    await type(input, "阿母"); await flush();
+    expect(found()[0].querySelector("mark")!.textContent).toBe("阿母");
+  });
   it("Enter 選中結果呼叫 onGo(hitPath) 並關閉", async () => {
     vi.spyOn(api, "search").mockResolvedValue([{ ...h, session: "s1" }]);
     const { input, onGo, onClose } = mount();
