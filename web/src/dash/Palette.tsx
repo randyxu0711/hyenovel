@@ -26,10 +26,11 @@ export default function Palette({ works, chars, onOpen, onSettings, onToggle, on
   const lang = useLang();
   const { mode } = useThemeState();
   const [q, setQ] = useState("");
-  const [at, setAt] = useState(0);
+  const [sel, setSel] = useState<string | null>(null);
+  const [composing, setComposing] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
-  const [hits, setHits] = useState<SearchHit[]>([]);
+  const [res, setRes] = useState<SearchHit[]>([]);
   const busy = useRef(false);
   const alive = useRef(true);
   useEffect(() => {
@@ -41,14 +42,13 @@ export default function Palette({ works, chars, onOpen, onSettings, onToggle, on
 
   const query = q.trim();
   useEffect(() => {
-    setHits([]);
-    if (!query) return;
+    if (!query || composing) return;
     const ctl = new AbortController();
-    const timer = setTimeout(() => {
-      api.search(query, ctl.signal).then(h => { if (!ctl.signal.aborted) setHits(h); }, () => {});
-    }, SEARCH_DELAY);
+    const done = (hits: SearchHit[]) => { if (!ctl.signal.aborted) setRes(hits); };
+    const timer = setTimeout(() => { api.search(query, ctl.signal).then(done, () => done([])); }, SEARCH_DELAY);
     return () => { clearTimeout(timer); ctl.abort(); };
-  }, [query]);
+  }, [query, composing]);
+  const hits = query ? res : [];
 
   const found = hits.map((h, n): Item => {
     const [s, e] = h.mark;
@@ -77,7 +77,12 @@ export default function Palette({ works, chars, onOpen, onSettings, onToggle, on
   const matched = needle ? all.filter(i => i.label.toLowerCase().includes(needle)) : all;
   const nWorks = matched.filter(i => i.group === "works").length;
   const items = [...matched.slice(0, nWorks), ...found, ...matched.slice(nWorks)];
-  const active = Math.min(at, items.length - 1);
+  const active = Math.max(0, items.findIndex(i => i.id === sel));
+  const list = useRef<HTMLUListElement>(null);
+  const activeId = items[active]?.id;
+  useEffect(() => {
+    if (activeId) list.current?.querySelector(`[id="dash-palette-${activeId}"]`)?.scrollIntoView?.({ block: "nearest" });
+  }, [activeId]);
   const run = (i: Item | undefined) => {
     if (!i || busy.current) return;
     setErr(null);
@@ -91,8 +96,8 @@ export default function Palette({ works, chars, onOpen, onSettings, onToggle, on
   const onKey = (e: React.KeyboardEvent) => {
     if (e.nativeEvent.isComposing || e.keyCode === 229) return;   // 輸入法組字中:這些鍵是給候選字的
     if (e.key === "Escape") { e.preventDefault(); onClose(); }
-    else if (e.key === "ArrowDown" && items.length) { e.preventDefault(); setAt((active + 1) % items.length); }
-    else if (e.key === "ArrowUp" && items.length) { e.preventDefault(); setAt((active - 1 + items.length) % items.length); }
+    else if (e.key === "ArrowDown" && items.length) { e.preventDefault(); setSel(items[(active + 1) % items.length].id); }
+    else if (e.key === "ArrowUp" && items.length) { e.preventDefault(); setSel(items[(active - 1 + items.length) % items.length].id); }
     else if (e.key === "Enter") { e.preventDefault(); run(items[active]); }
   };
   return (
@@ -100,8 +105,9 @@ export default function Palette({ works, chars, onOpen, onSettings, onToggle, on
       <div className="dash-float dash-palette" role="dialog" aria-modal="true" aria-label={t("palette.label")} onKeyDown={onKey}>
         <input ref={input} type="text" role="combobox" aria-expanded="true" aria-controls="dash-palette-list" aria-autocomplete="list"
           aria-label={t("palette.input")} aria-activedescendant={items[active] ? `dash-palette-${items[active].id}` : undefined}
-          placeholder={t("palette.input")} value={q} onChange={e => { setQ(e.target.value); setAt(0); }} />
-        <ul id="dash-palette-list" role="listbox" aria-label={t("palette.label")}>
+          placeholder={t("palette.input")} value={q} onChange={e => { setQ(e.target.value); setSel(null); }}
+          onCompositionStart={() => setComposing(true)} onCompositionEnd={() => setComposing(false)} />
+        <ul ref={list} id="dash-palette-list" role="listbox" aria-label={t("palette.label")}>
           {items.flatMap((i, n) => {
             const head = HEADS[i.group];
             const first = n === 0 || items[n - 1].group !== i.group;
@@ -110,7 +116,7 @@ export default function Palette({ works, chars, onOpen, onSettings, onToggle, on
                 ? <li key={`h-${i.group}`} role="presentation" aria-hidden="true" className="dash-palette-h">{t(head)}</li>
                 : n > 0 && <li key={`h-${i.group}`} role="presentation" aria-hidden="true" className="dash-palette-gap" />),
               <li key={i.id} id={`dash-palette-${i.id}`} role="option" aria-selected={n === active} aria-label={i.label}
-                onMouseMove={() => setAt(n)} onClick={() => run(i)}>
+                onMouseMove={() => setSel(i.id)} onClick={() => run(i)}>
                 {i.lead && <span className="dash-palette-lead" aria-hidden="true">{i.lead}</span>}{typeof i.text === "string" ? <span>{i.text}</span> : i.text}
               </li>,
             ];

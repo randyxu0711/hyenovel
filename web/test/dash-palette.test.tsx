@@ -84,6 +84,49 @@ describe("指令框搜尋", () => {
     expect(screen.queryByText("找到")).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
   });
+  it("換查詢時舊結果留到新結果回來,不先清空", async () => {
+    let next!: (v: SearchHit[]) => void;
+    vi.spyOn(api, "search")
+      .mockResolvedValueOnce([h])
+      .mockImplementationOnce(() => new Promise(r => { next = r; }));
+    const { input } = mount();
+    await type(input, "海邊"); await flush();
+    await type(input, "浪"); await flush();
+    expect(found()).toHaveLength(1);
+    expect(screen.queryByText("無符合項目")).toBeNull();
+    await act(async () => { next([]); });
+    expect(found()).toHaveLength(0);
+    expect(screen.getByText("無符合項目")).toBeTruthy();
+  });
+  it("結果晚到時,方向鍵選中的項目不被擠走", async () => {
+    let next!: (v: SearchHit[]) => void;
+    vi.spyOn(api, "search").mockImplementation(() => new Promise(r => { next = r; }));
+    const onSettings = vi.fn();
+    const onGo = vi.fn();
+    render(<Palette works={[{ slug: "d02", title: "設定稿", version: 1, chars: 4, updated_at: 1, state: "ready" } as never]}
+      chars={chars} onOpen={vi.fn()} onSettings={onSettings} onToggle={vi.fn()} onClose={vi.fn()} onGo={onGo} />);
+    const input = screen.getByRole("combobox");
+    await type(input, "設定");
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    await flush();
+    await act(async () => { next([h]); });
+    expect(found()).toHaveLength(1);
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onSettings).toHaveBeenCalled();
+    expect(onGo).not.toHaveBeenCalled();
+  });
+  it("輸入法組字中不搜,組完才搜", async () => {
+    const s = vi.spyOn(api, "search").mockResolvedValue([h]);
+    const { input } = mount();
+    fireEvent.compositionStart(input);
+    await type(input, "ㄏㄞˇ"); await flush();
+    expect(s).not.toHaveBeenCalled();
+    await type(input, "海");
+    fireEvent.compositionEnd(input);
+    await flush();
+    expect(s).toHaveBeenCalledTimes(1);
+    expect(s).toHaveBeenCalledWith("海", expect.any(AbortSignal));
+  });
   it("片段不含原查詢字串(標點不同)的結果仍顯示;清空查詢就收起", async () => {
     vi.spyOn(api, "search").mockResolvedValue([{ ...h, snippet: "海邊, 看見", mark: [0, 6] }]);
     const { input } = mount();
