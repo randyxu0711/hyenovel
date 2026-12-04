@@ -1,5 +1,7 @@
 import re
 
+from marrow import db, gate
+
 _RUN = re.compile(r"([㐀-鿿豈-﫿]+)|([A-Za-z0-9]+)")
 
 
@@ -32,3 +34,47 @@ def query_expr(q):
     uni, bi = segment(q)
     tokens = (uni if column == "uni" else bi).split()
     return column, " ".join(_quote(t) for t in tokens)
+
+
+KINDS = {"author": frozenset({"source", "utterance", "digest", "notes"}),
+         "companion": frozenset({"source", "utterance", "digest"})}
+PAD = 30
+_UPPER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
+
+
+def _ascii_lower(s):
+    return s.translate(_UPPER)
+
+
+class Index:
+    def __init__(self, docs):
+        self.docs = docs
+        self.fts = db.fts_index([segment(d["text"]) for d in docs])
+
+    def search(self, q, consumer, limit=20):
+        if consumer not in KINDS:
+            raise ValueError(consumer)
+        expr = query_expr(q)
+        if expr is None:
+            return []
+        terms = [_ascii_lower(t) for t in q.split() if query_expr(t)]
+        hits = []
+        for rowid, rank in db.fts_match(self.fts, *expr, len(self.docs)):
+            d = self.docs[rowid - 1]
+            if d["kind"] not in KINDS[consumer]:
+                continue
+            text = _ascii_lower(d["text"])
+            spans = [gate.locate(t, text) for t in terms]
+            if None in spans:
+                continue
+            s, e = spans[0]
+            lo = max(0, s - PAD)
+            hits.append({k: d[k] for k in ("kind", "story_id", "slug", "session", "seq", "at")}
+                        | {"score": -rank, "snippet": d["text"][lo:e + PAD], "mark": [s - lo, e - lo]})
+            if len(hits) == limit:
+                break
+        return hits
+
+
+def build(docs):
+    return Index(docs)

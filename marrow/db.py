@@ -92,3 +92,22 @@ def migrate(conn: sqlite3.Connection, db_path: Path | None,
             conn.rollback()
             raise
     return conn.execute("PRAGMA user_version").fetchone()[0]
+
+
+def change_marker(conn: sqlite3.Connection) -> tuple[int, int]:
+    return conn.total_changes, conn.execute("PRAGMA data_version").fetchone()[0]
+
+
+def fts_index(rows: list[tuple[str, str]]) -> sqlite3.Connection:
+    idx = sqlite3.connect(":memory:", check_same_thread=False)
+    idx.execute("CREATE VIRTUAL TABLE t USING fts5(uni, bi, tokenize='unicode61')")
+    idx.executemany("INSERT INTO t (rowid, uni, bi) VALUES (?, ?, ?)",
+                    [(i, uni, bi) for i, (uni, bi) in enumerate(rows, start=1)])
+    return idx
+
+
+def fts_match(idx: sqlite3.Connection, column: str, expr: str, limit: int) -> list[tuple[int, float]]:
+    if column not in ("uni", "bi"):
+        raise ValueError(column)
+    return idx.execute(f"SELECT rowid, bm25(t) FROM t WHERE {column} MATCH ? ORDER BY bm25(t) LIMIT ?",
+                       (expr, limit)).fetchall()

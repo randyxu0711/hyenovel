@@ -514,6 +514,36 @@ def add_digest(conn, discussion_id: int, text: str, through_seq: int, now: float
     return cur.lastrowid
 
 
+def search_docs(conn) -> list[dict]:
+    live = ("FROM discussion d LEFT JOIN story st ON st.id = d.story_id "
+            "WHERE d.archived_at IS NULL AND st.archived_at IS NULL")
+    docs = [{"kind": "source", "story_id": r["story_id"], "slug": r["slug"], "session": None, "seq": None,
+             "text": r["text"], "at": r["created_at"]} for r in conn.execute(
+        "SELECT v.story_id, st.slug, v.text, v.created_at FROM source_version v JOIN story st ON st.id = v.story_id "
+        "WHERE st.archived_at IS NULL AND v.n = (SELECT MAX(n) FROM source_version WHERE story_id = v.story_id) "
+        "ORDER BY v.story_id")]
+    docs += [{"kind": "utterance", "story_id": r["story_id"], "slug": r["slug"], "session": r["external_id"],
+              "seq": r["seq"], "text": r["text"], "at": r["ts"]} for r in conn.execute(
+        "SELECT d.story_id, st.slug, d.external_id, u.seq, u.text, u.ts FROM utterance u "
+        f"JOIN (SELECT d.* {live}) d ON d.id = u.discussion_id LEFT JOIN story st ON st.id = d.story_id "
+        "WHERE u.role IN ('user', 'assistant') ORDER BY d.id, u.seq")]
+    docs += [{"kind": "digest", "story_id": r["story_id"], "slug": r["slug"], "session": r["external_id"],
+              "seq": None, "text": r["text"], "at": r["created_at"]} for r in conn.execute(
+        "SELECT d.story_id, st.slug, d.external_id, g.text, g.created_at FROM digest g "
+        f"JOIN (SELECT d.* {live}) d ON d.id = g.discussion_id LEFT JOIN story st ON st.id = d.story_id "
+        "WHERE g.invalidated_at IS NULL ORDER BY d.id")]
+    for r in conn.execute("SELECT a.story_id, st.slug, a.body, a.created_at FROM current_artifact c "
+                          "JOIN artifact a ON a.id = c.artifact_id JOIN story st ON st.id = c.story_id "
+                          "WHERE c.kind = 'notes' AND st.archived_at IS NULL ORDER BY a.story_id"):
+        body = json.loads(r["body"])
+        parts = [body["read"], body["one_line"]]
+        for p in body["points"]:
+            parts += [p["title"], p["body"], p["question"]]
+        docs.append({"kind": "notes", "story_id": r["story_id"], "slug": r["slug"], "session": None,
+                     "seq": None, "text": "\n".join(parts), "at": r["created_at"]})
+    return docs
+
+
 def current_digest(conn, discussion_id: int) -> dict | None:
     return _row(conn.execute("SELECT * FROM digest WHERE discussion_id = ? AND invalidated_at IS NULL",
                              (discussion_id,)).fetchone())
