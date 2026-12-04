@@ -39,6 +39,9 @@ def query_expr(q):
 KINDS = {"author": frozenset({"source", "utterance", "digest", "notes"}),
          "companion": frozenset({"source", "utterance", "digest"})}
 PAD = 30
+QUERY_MAX = 100
+LIMIT_DEFAULT = 20
+LIMIT_MAX = 50
 _UPPER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
 
 
@@ -51,7 +54,7 @@ class Index:
         self.docs = docs
         self.fts = db.fts_index([segment(d["text"]) for d in docs])
 
-    def search(self, q, consumer, limit=20):
+    def search(self, q, consumer, limit=LIMIT_DEFAULT):
         if consumer not in KINDS:
             raise ValueError(consumer)
         expr = query_expr(q)
