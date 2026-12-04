@@ -1,20 +1,24 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { DashError, type Work } from "./api";
+import { api, DashError, type SearchHit, type Work } from "./api";
 import Figure from "./Figure";
-import Icon from "./Icon";
+import Icon, { type IconName } from "./Icon";
+import { hitPath } from "./searchHit";
 import { errorMessage, localized, useLang, useT, type MsgKey } from "./i18n";
 import type { Characters } from "./useCharacters";
 import { useThemeState } from "./theme";
 import { setCompanion } from "./useTalk";
 
-type Group = "works" | "companions" | "misc";
-type Item = { id: string; label: string; text: string; group: Group; lead?: ReactNode; run: () => void | Promise<void> };
-const HEADS: Partial<Record<Group, MsgKey>> = { works: "palette.g.works", companions: "palette.g.companions" };
+type Group = "works" | "found" | "companions" | "misc";
+type Item = { id: string; label: string; text: ReactNode; group: Group; lead?: ReactNode; run: () => void | Promise<void> };
+const HEADS: Partial<Record<Group, MsgKey>> = { works: "palette.g.works", found: "palette.g.found", companions: "palette.g.companions" };
+const HIT_ICON: Record<SearchHit["kind"], IconName> = { source: "look", utterance: "talk", digest: "prior", notes: "note" };
+const SEARCH_DELAY = 200;
 
 /** ⌘K / Ctrl+K 的指令框:搜作品、換預設陪讀者、開設定、切晝夜。方向鍵移動、Enter 執行、Esc 關(焦點還給開之前的元素)。 */
-export default function Palette({ works, chars, onOpen, onSettings, onToggle, onClose, compare }: {
+export default function Palette({ works, chars, onOpen, onSettings, onToggle, onClose, onGo, compare }: {
   works: Work[]; chars: Characters;
   onOpen: (slug: string) => void; onSettings: () => void; onToggle: () => void; onClose: () => void;
+  onGo: (path: string) => void;
   /** 作品頁:對照上一版 / 結束對照。 */
   compare?: { on: boolean; run: () => void };
 }) {
@@ -25,6 +29,7 @@ export default function Palette({ works, chars, onOpen, onSettings, onToggle, on
   const [at, setAt] = useState(0);
   const [err, setErr] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
+  const [hits, setHits] = useState<SearchHit[]>([]);
   const busy = useRef(false);
   const alive = useRef(true);
   useEffect(() => {
@@ -34,6 +39,29 @@ export default function Palette({ works, chars, onOpen, onSettings, onToggle, on
     return () => { alive.current = false; back?.focus?.(); };
   }, []);
 
+  const query = q.trim();
+  useEffect(() => {
+    setHits([]);
+    if (!query) return;
+    const ctl = new AbortController();
+    const timer = setTimeout(() => {
+      api.search(query, ctl.signal).then(h => { if (!ctl.signal.aborted) setHits(h); }, () => {});
+    }, SEARCH_DELAY);
+    return () => { clearTimeout(timer); ctl.abort(); };
+  }, [query]);
+
+  const found = hits.map((h, n): Item => {
+    const [s, e] = h.mark;
+    return {
+      id: `f-${n}`, group: "found", lead: <Icon name={HIT_ICON[h.kind]} />,
+      label: t("palette.hit", { kind: t(`palette.hit.${h.kind}`), title: h.title ?? "", snippet: h.snippet }),
+      text: <span className="dash-palette-hit">
+        <span className="dash-palette-snip">{h.snippet.slice(0, s)}<mark>{h.snippet.slice(s, e)}</mark>{h.snippet.slice(e)}</span>
+        {h.title && <span className="dash-palette-where">{h.title}</span>}
+      </span>,
+      run: () => onGo(hitPath(h)),
+    };
+  });
   const all: Item[] = [
     ...works.map((w): Item => ({ id: `w-${w.slug}`, group: "works", text: w.title, label: t("palette.work", { title: w.title }), run: () => onOpen(w.slug) })),
     ...chars.active.map((c): Item => {
@@ -45,8 +73,10 @@ export default function Palette({ works, chars, onOpen, onSettings, onToggle, on
       label: t(compare.on ? "palette.compareEnd" : "palette.compare"), lead: <Icon name="compare" />, run: compare.run }] : []),
     { id: "daynight", group: "misc", text: t("palette.dayNight"), label: t("palette.dayNight"), lead: <Icon name={mode === "dark" ? "sun" : "moon"} />, run: onToggle },
   ];
-  const needle = q.trim().toLowerCase();
-  const items = needle ? all.filter(i => i.label.toLowerCase().includes(needle)) : all;
+  const needle = query.toLowerCase();
+  const matched = needle ? all.filter(i => i.label.toLowerCase().includes(needle)) : all;
+  const nWorks = matched.filter(i => i.group === "works").length;
+  const items = [...matched.slice(0, nWorks), ...found, ...matched.slice(nWorks)];
   const active = Math.min(at, items.length - 1);
   const run = (i: Item | undefined) => {
     if (!i || busy.current) return;
@@ -81,7 +111,7 @@ export default function Palette({ works, chars, onOpen, onSettings, onToggle, on
                 : n > 0 && <li key={`h-${i.group}`} role="presentation" aria-hidden="true" className="dash-palette-gap" />),
               <li key={i.id} id={`dash-palette-${i.id}`} role="option" aria-selected={n === active} aria-label={i.label}
                 onMouseMove={() => setAt(n)} onClick={() => run(i)}>
-                {i.lead && <span className="dash-palette-lead" aria-hidden="true">{i.lead}</span>}<span>{i.text}</span>
+                {i.lead && <span className="dash-palette-lead" aria-hidden="true">{i.lead}</span>}{typeof i.text === "string" ? <span>{i.text}</span> : i.text}
               </li>,
             ];
           })}

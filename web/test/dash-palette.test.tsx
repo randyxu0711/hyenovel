@@ -1,0 +1,95 @@
+import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
+import { render, screen, fireEvent, act, within } from "@testing-library/react";
+import Palette from "../src/dash/Palette";
+import { api, DashError, type SearchHit } from "../src/dash/api";
+import { hitPath } from "../src/dash/searchHit";
+import { setLang } from "../src/dash/i18n";
+
+const h: SearchHit = { kind: "source", story_id: 1, slug: "d01", session: null, seq: null, at: 1, score: 1,
+  snippet: "他走到海邊。", mark: [3, 5], title: "海" };
+const chars = { active: [], archived: [], default: null } as never;
+
+beforeEach(() => { vi.useFakeTimers(); setLang("zh-Hant"); });
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+function mount(onGo = vi.fn(), onClose = vi.fn()) {
+  render(<Palette works={[{ slug: "d01", title: "海", version: 1, chars: 4, updated_at: 1, state: "ready" } as never]}
+    chars={chars} onOpen={vi.fn()} onSettings={vi.fn()} onToggle={vi.fn()} onClose={onClose} onGo={onGo} />);
+  return { onGo, onClose, input: screen.getByRole("combobox") };
+}
+const type = async (input: HTMLElement, value: string) => {
+  fireEvent.change(input, { target: { value } });
+};
+const flush = async (ms = 200) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); };
+const found = () => screen.queryAllByRole("option").filter(o => o.querySelector("mark"));
+
+describe("hitPath", () => {
+  it("三種路徑", () => {
+    expect(hitPath({ ...h, slug: "d01", session: "s1" })).toBe("/w/d01?s=s1");
+    expect(hitPath({ ...h, slug: "d01", session: null })).toBe("/w/d01");
+    expect(hitPath({ ...h, slug: null, session: "s 2" })).toBe("/c/s%202");
+  });
+});
+
+describe("指令框搜尋", () => {
+  it("停 200ms 才搜,結果在「找到」分組,mark 包 <mark>", async () => {
+    const s = vi.spyOn(api, "search").mockResolvedValue([h]);
+    const { input } = mount();
+    await type(input, "海邊");
+    await flush(150);
+    expect(s).not.toHaveBeenCalled();
+    await flush(50);
+    expect(s).toHaveBeenCalledWith("海邊", expect.any(AbortSignal));
+    expect(screen.getByText("找到")).toBeTruthy();
+    const [row] = found();
+    expect(row.querySelector("mark")!.textContent).toBe("海邊");
+    expect(row.getAttribute("aria-label")).toBe("原文：海 他走到海邊。");
+    expect(within(row).getByText("海")).toBeTruthy();
+  });
+  it("stale response ignored:先打「海」再打「海邊」,舊回應晚到不覆蓋", async () => {
+    let first!: (v: SearchHit[]) => void;
+    const signals: AbortSignal[] = [];
+    vi.spyOn(api, "search")
+      .mockImplementationOnce((_q, sig) => { signals.push(sig!); return new Promise(r => { first = r; }); })
+      .mockImplementationOnce(async (_q, sig) => { signals.push(sig!); return [{ ...h, snippet: "新的海邊", mark: [2, 4] }]; });
+    const { input } = mount();
+    await type(input, "海"); await flush();
+    await type(input, "海邊"); await flush();
+    expect(signals[0].aborted).toBe(true);
+    await act(async () => { first([{ ...h, snippet: "舊的海", mark: [2, 3] }]); });
+    expect(found().map(o => o.textContent)).toEqual(["新的海邊海"]);
+  });
+  it("Enter 選中結果呼叫 onGo(hitPath) 並關閉", async () => {
+    vi.spyOn(api, "search").mockResolvedValue([{ ...h, session: "s1" }]);
+    const { input, onGo, onClose } = mount();
+    await type(input, "海邊"); await flush();
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onGo).toHaveBeenCalledWith("/w/d01?s=s1");
+    expect(onClose).toHaveBeenCalled();
+  });
+  it("點擊結果也導航", async () => {
+    vi.spyOn(api, "search").mockResolvedValue([{ ...h, slug: null, session: "c9", title: null, kind: "utterance" }]);
+    const { input, onGo } = mount();
+    await type(input, "海邊"); await flush();
+    const [row] = found();
+    expect(row.getAttribute("aria-label")).toBe("對話： 他走到海邊。");
+    fireEvent.click(row);
+    expect(onGo).toHaveBeenCalledWith("/c/c9");
+  });
+  it("搜尋失敗時原本的作品/指令照常顯示", async () => {
+    vi.spyOn(api, "search").mockRejectedValue(new DashError(0, "den-down"));
+    const { input } = mount();
+    await type(input, "海"); await flush();
+    expect(screen.getAllByRole("option").map(o => o.getAttribute("aria-label"))).toEqual(["作品：海"]);
+    expect(screen.queryByText("找到")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+  it("片段不含原查詢字串(標點不同)的結果仍顯示;清空查詢就收起", async () => {
+    vi.spyOn(api, "search").mockResolvedValue([{ ...h, snippet: "海邊, 看見", mark: [0, 6] }]);
+    const { input } = mount();
+    await type(input, "海邊，看見"); await flush();
+    expect(found()).toHaveLength(1);
+    await type(input, " "); await flush();
+    expect(found()).toHaveLength(0);
+  });
+});
