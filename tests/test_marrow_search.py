@@ -84,6 +84,16 @@ def test_search_docs_kinds_and_scope(mini):
     assert len(docs) == 6
 
 
+def test_search_docs_skips_null_note_fields(mini):
+    body = {"slug": "mini", "read": "讀", "one_line": "一句",
+            "points": [{"kind": "moved", "title": "標", "quotes": ["燈"], "refs": [], "body": "內", "question": None}]}
+    sid = repo.story_by_slug(mini, "mini")["id"]
+    svid = repo.latest_source_version(mini, sid)["id"]
+    aid, _ = repo.add_artifact(mini, sid, svid, "notes", 1, body, {}, 8.0)
+    repo.set_current(mini, sid, "notes", aid)
+    assert [d["text"] for d in repo.search_docs(mini) if d["kind"] == "notes"] == ["讀\n一句\n標\n內"]
+
+
 def test_search_docs_archive(mini):
     repo.archive_discussion(mini, 1, 9.0)
     kinds = {(d["kind"], d["session"]) for d in repo.search_docs(mini)}

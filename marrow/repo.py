@@ -540,7 +540,7 @@ def search_docs(conn) -> list[dict]:
         for p in body["points"]:
             parts += [p["title"], p["body"], p["question"]]
         docs.append({"kind": "notes", "story_id": r["story_id"], "slug": r["slug"], "session": None,
-                     "seq": None, "text": "\n".join(parts), "at": r["created_at"]})
+                     "seq": None, "text": "\n".join(p for p in parts if p), "at": r["created_at"]})
     return docs
 
 
