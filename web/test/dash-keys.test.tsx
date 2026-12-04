@@ -21,6 +21,7 @@ function mount(path: string) {
     if (p === "/api/works") return json({ works: WORKS });
     if (p.endsWith("/map")) return json({ version: 1, analysis_version: null, notes_version: null, beats: [], motifs: [], notes: null });
     if (p.startsWith("/api/works/") && !p.endsWith("/sessions")) return json({ slug: "d1", title: "海", version: 1, versions: [1], text: "內文一行", state: "ready", job_id: null, notes_ready: false });
+    if (p === "/api/search") return json({ hits: [] });
     return json({ sessions: [], works: [] });
   }));
   render(<MemoryRouter initialEntries={[path]}><Where />
@@ -137,7 +138,7 @@ describe("鍵盤", () => {
     await screen.findByLabelText("對話輸入");
     ctrlK();
     fireEvent.change(await screen.findByRole("combobox"), { target: { value: "zzzz" } });
-    expect(screen.getByText("無符合項目")).toBeTruthy();
+    expect(await screen.findByText("無符合項目")).toBeTruthy();
     expect(screen.queryAllByRole("option")).toHaveLength(0);
   });
   it("窄條的找作品鍵開指令框", async () => {

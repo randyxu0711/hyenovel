@@ -21,6 +21,12 @@ describe("dash api", () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("boom", { status: 500 })));
     await expect(api.works()).rejects.toMatchObject({ status: 500, code: "unknown" });
   });
+  it("search 打 /api/search 並編碼,回 hits", async () => {
+    const f = vi.fn(async (_u: string) => json({ hits: [{ kind: "source" }] }));
+    vi.stubGlobal("fetch", f);
+    expect(await api.search("海 a")).toEqual([{ kind: "source" }]);
+    expect(f.mock.calls[0][0]).toBe("/api/search?q=%E6%B5%B7%20a");
+  });
   it("只打 /api/*,並正確編碼", async () => {
     const f = vi.fn(async (_u: string) => json({ works: [], sessions: [], estimate: null }));
     vi.stubGlobal("fetch", f);

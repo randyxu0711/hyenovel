@@ -199,6 +199,12 @@ export type WorkMap = {
   drift: { total: number; lost: number; orphaned: { id: string; type: string; label: string }[] } | null;
 };
 
+export type SearchHit = {
+  kind: "source" | "utterance" | "digest" | "notes"; story_id: number | null; slug: string | null;
+  session: string | null; seq: number | null; at: number; score: number; snippet: string;
+  mark: [number, number]; title: string | null;
+};
+
 /** 非 2xx 回應 → DashError(讀 den 的 {detail, code, params})。request 與串流共用。 */
 async function throwDashError(res: Response): Promise<never> {
   let body: any = {};
@@ -244,6 +250,8 @@ const vq = (v?: number) => (v === undefined ? "" : `?v=${v}`);
 export const api = {
   usage: (since: UsageSince, signal?: AbortSignal) => request<UsageReport>(`/api/usage?since=${since}`, { signal }),
   works: async () => (await request<{ works: Work[] }>("/api/works")).works,
+  search: async (q: string, signal?: AbortSignal) =>
+    (await request<{ hits: SearchHit[] }>(`/api/search?q=${encodeURIComponent(q)}`, { signal })).hits,
   work: (slug: string, v?: number) => request<WorkDetail>(`/api/works/${encodeURIComponent(slug)}${vq(v)}`),
   map: (slug: string, v?: number) => request<WorkMap>(`/api/works/${encodeURIComponent(slug)}/map${vq(v)}`),
   compare: (slug: string, v?: number, from?: number) => {

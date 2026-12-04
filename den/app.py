@@ -78,7 +78,8 @@ from den.config import (CHAT_TIMEOUT, HOST, IDLE_CHECK, IDLE_EXIT, LAUNCH_TTL, P
                         SESSION_MAX_AGE)
 from den.jobs import JobManager
 from den.prior import PriorQueue
-from den.routes import catalog, jobs, memory, prior, talk, usage, works
+from den.search import Cache
+from den.routes import catalog, jobs, memory, prior, search, talk, usage, works
 from den.routes.common import ApiError
 from den.routes.talk import _chat_stream  # noqa: F401
 from den.runner import ClaudePreset, cli_version, find_claude, run_job, stream_chat
@@ -288,6 +289,7 @@ def create_app(conn_url: str, data_dir: Path, *, run_factory=None, chat_factory=
             mgr.startup()
             app.state.mgr = mgr
             app.state.prior = PriorQueue(conn, app.state.chat)
+            app.state.search_cache = Cache()
             write_den_json(data_dir, port, app.state.version)
             worker = asyncio.create_task(_supervise(mgr))
             watcher = (asyncio.create_task(_watch_idle(app, idle_exit, idle_check, clock, on_idle))
@@ -375,7 +377,7 @@ def create_app(conn_url: str, data_dir: Path, *, run_factory=None, chat_factory=
                 "busy": (request.app.state.candidates_busy
                          or repo.has_pending_jobs(request.app.state.mgr.conn))}
 
-    for module in (catalog, memory, jobs, prior, talk, usage, works):
+    for module in (catalog, memory, jobs, prior, search, talk, usage, works):
         api.include_router(module.router)
     app.include_router(api)
 

@@ -237,7 +237,7 @@ function Shell({ chars }: { chars: Characters }) {
           <Figure character={me} size={58} state={composerState({ streaming: talk.streaming, analyzing, reacting, typing: false })} />
         </button>
       )}
-      {palette && <Palette works={works} chars={chars} onOpen={open} onSettings={() => nav("/settings")}
+      {palette && <Palette works={works} chars={chars} onOpen={open} onSettings={() => nav("/settings")} onGo={p => nav(p)}
         onToggle={toggleDayNight} onClose={() => setPalette(false)}
         compare={view === "work" && (comparing || (version ?? work?.version ?? 0) > 1) ? { on: comparing, run: toggleCompare } : undefined} />}
     </div>
