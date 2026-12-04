@@ -10,7 +10,7 @@ def test_segment_single_char_run_in_bigram_column():
 
 
 def test_segment_latin_kept_both_columns():
-    assert search.segment("讀Hyena書") == ("讀 Hyena 書", "讀 Hyena 書")
+    assert search.segment("讀Hyena書") == ("讀 hyena 書", "讀 hyena 書")
 
 
 def test_query_expr_two_chars_uses_bigram():
@@ -26,7 +26,7 @@ def test_query_expr_mixed_single_run_falls_back_to_unigram():
 
 
 def test_query_expr_escapes_fts_syntax():
-    assert search.query_expr('a"b OR NEAR(') == ("bi", '"a" "b" "OR" "NEAR"')
+    assert search.query_expr('a"b OR NEAR(') == ("bi", '"a" "b" "or" "near"')
 
 
 def test_query_expr_punct_only_is_none():
@@ -141,7 +141,7 @@ def test_index_single_char_query():
 def test_index_snippet_pad_and_mark():
     text = "甲" * 50 + "海邊" + "乙" * 50
     h = search.build([doc("source", text)]).search("海邊", "author")[0]
-    assert h["snippet"] == "甲" * 30 + "海邊" + "乙" * 30 and h["mark"] == [30, 32]
+    assert h["snippet"] == "…" + "甲" * 30 + "海邊" + "乙" * 30 + "…" and h["mark"] == [31, 33]
     assert "text" not in h and h["slug"] == "s"
 
 
@@ -172,3 +172,29 @@ def test_ext_b_char_indexed_and_searchable():
     assert search.segment("𪜶阿母") == ("𪜶 阿 母", "𪜶阿 阿母")
     h = search.build([doc("source", "伊講𪜶阿母毋來")]).search("𪜶", "author")
     assert h and h[0]["mark"] == [2, 3]
+
+
+def test_snippet_no_ellipsis_when_whole_text_fits():
+    h = search.build([doc("source", "他走到海邊。")]).search("海邊", "author")[0]
+    assert h["snippet"] == "他走到海邊。" and h["mark"] == [3, 5]
+
+
+def test_bigram_bridges_line_break():
+    h = search.build([doc("source", "海\n邊的燈")]).search("海邊", "author")
+    assert h and h[0]["snippet"][slice(*h[0]["mark"])] == "海\n邊"
+
+
+def test_romanization_and_fullwidth_match():
+    docs = [doc("source", "伊講Tâi-gí真好"), doc("source", "ＡＢＣ書")]
+    idx = search.build(docs)
+    h = idx.search("TÂI", "author")
+    assert h and h[0]["snippet"][slice(*h[0]["mark"])] == "Tâi"
+    h = idx.search("abc", "author")
+    assert h and h[0]["snippet"][slice(*h[0]["mark"])] == "ＡＢＣ"
+
+
+def test_markdown_stripped_from_chat_but_not_source():
+    docs = [doc("utterance", "## 標題\n- **這故事給了**的\n> 引`燈`\n---\n1. 好"), doc("source", "**海**")]
+    idx = search.build(docs)
+    assert idx.search("給了", "author")[0]["snippet"] == "標題\n這故事給了的\n引燈\n\n好"
+    assert idx.search("海", "author")[0]["snippet"] == "**海**"

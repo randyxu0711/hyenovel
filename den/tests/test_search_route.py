@@ -104,3 +104,20 @@ def test_cache_reuses_index_until_write(conn):
     assert cache.index(conn) is a
     repo.ensure_story(conn, "y", "y", 1.0)
     assert cache.index(conn) is not a
+
+
+def test_cache_catches_write_during_rebuild(conn, monkeypatch):
+    from den import search as den_search
+    real = repo.search_docs
+    calls = []
+
+    def racing(c):
+        docs = real(c)
+        if not calls:
+            repo.ensure_story(c, "late", "late", 1.0)
+        calls.append(1)
+        return docs
+    monkeypatch.setattr(den_search.repo, "search_docs", racing)
+    cache = Cache()
+    a = cache.index(conn)
+    assert cache.index(conn) is not a

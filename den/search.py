@@ -11,5 +11,5 @@ class Cache:
         marker = db.change_marker(conn)
         if self._index is None or marker != self._marker:
             self._index = search.build(repo.search_docs(conn))
-            self._marker = db.change_marker(conn)
+            self._marker = marker
         return self._index
